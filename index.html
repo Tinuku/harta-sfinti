@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Harta Sfinților din România · Map of Romania's Saints</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
+<style>
+  :root {
+    --gold: #c9a227;
+    --gold-dark: #a3801a;
+    --ink: #2b2117;
+    --paper: #faf6ee;
+    --martyr: #a93226;
+    --hierarch: #6c3fa0;
+    --venerable: #1e7a46;
+    --confessor: #b9770e;
+    --royal: #1f4e79;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: Georgia, 'Times New Roman', serif; }
+  body { display: flex; flex-direction: column; background: var(--paper); }
+
+  /* ---------- Header ---------- */
+  header {
+    background: linear-gradient(180deg, #3a2d20, #2b2117);
+    color: var(--paper); padding: 10px 16px; z-index: 1100;
+    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+    box-shadow: 0 2px 8px rgba(0,0,0,.35);
+  }
+  header h1 { font-size: 1.15rem; font-weight: normal; letter-spacing: .5px; white-space: nowrap; }
+  header h1 .cross { color: var(--gold); margin-right: 6px; }
+  #search-wrap { position: relative; flex: 1; min-width: 160px; max-width: 340px; }
+  #search {
+    width: 100%; padding: 7px 12px; border-radius: 20px; border: 1px solid var(--gold-dark);
+    background: rgba(255,255,255,.95); font: inherit; font-size: .9rem; color: var(--ink);
+  }
+  #search-results {
+    position: absolute; top: 110%; left: 0; right: 0; background: #fff; border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0,0,0,.3); max-height: 280px; overflow-y: auto; display: none; z-index: 1200;
+  }
+  #search-results div { padding: 8px 12px; cursor: pointer; font-size: .88rem; color: var(--ink); }
+  #search-results div:hover { background: #f3ead5; }
+  #filters { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    border: 1px solid var(--gold-dark); border-radius: 16px; padding: 4px 11px; cursor: pointer;
+    font-size: .78rem; background: transparent; color: #e8ddc8; font-family: inherit; opacity: .45;
+  }
+  .chip.active { opacity: 1; background: rgba(201,162,39,.18); }
+  .chip .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+  #lang-toggle {
+    border: 1px solid var(--gold); background: transparent; color: var(--gold); border-radius: 16px;
+    padding: 5px 13px; cursor: pointer; font-family: inherit; font-size: .85rem; margin-left: auto;
+  }
+  #lang-toggle:hover { background: rgba(201,162,39,.15); }
+
+  /* ---------- Map ---------- */
+  #map { flex: 1; z-index: 1; }
+
+  /* saint pin */
+  .saint-pin {
+    width: 46px; height: 46px; border-radius: 50%; border: 3px solid var(--gold);
+    box-shadow: 0 2px 6px rgba(0,0,0,.45); background-size: cover; background-position: center top;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 1.05rem; font-family: Georgia, serif;
+    background-color: var(--venerable); cursor: pointer;
+  }
+  .saint-pin.has-img { color: transparent; }
+  .saint-pin.cat-martyr { background-color: var(--martyr); }
+  .saint-pin.cat-hierarch { background-color: var(--hierarch); }
+  .saint-pin.cat-venerable { background-color: var(--venerable); }
+  .saint-pin.cat-confessor { background-color: var(--confessor); }
+  .saint-pin.cat-royal { background-color: var(--royal); }
+
+  /* cluster bubble */
+  .saint-cluster {
+    background: radial-gradient(circle at 35% 30%, #e6c75a, var(--gold-dark));
+    border: 3px solid #fff; border-radius: 50%; color: #2b2117;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: bold; font-family: Georgia, serif; box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  }
+
+  .leaflet-tooltip.saint-tip { font-family: Georgia, serif; font-size: .85rem; }
+
+  /* ---------- Detail panel ---------- */
+  #panel {
+    position: fixed; top: 0; right: -420px; width: 400px; max-width: 100vw; height: 100%;
+    background: var(--paper); z-index: 1500; transition: right .28s ease;
+    box-shadow: -4px 0 24px rgba(0,0,0,.35); display: flex; flex-direction: column;
+  }
+  #panel.open { right: 0; }
+  #panel-head { position: relative; background: linear-gradient(180deg, #3a2d20, #57432e); padding: 22px 20px 16px; color: var(--paper); }
+  #panel-close {
+    position: absolute; top: 10px; right: 12px; background: none; border: none; color: var(--gold);
+    font-size: 1.6rem; cursor: pointer; line-height: 1;
+  }
+  #panel-img {
+    width: 110px; height: 110px; border-radius: 50%; border: 4px solid var(--gold);
+    background-size: cover; background-position: center top; background-color: #6b5b46;
+    display: flex; align-items: center; justify-content: center; font-size: 2.2rem; color: #fff;
+    margin: 0 auto 12px;
+  }
+  #panel-name { text-align: center; font-size: 1.18rem; line-height: 1.3; }
+  #panel-badges { display: flex; gap: 6px; justify-content: center; margin-top: 10px; flex-wrap: wrap; }
+  .badge { font-size: .72rem; padding: 3px 10px; border-radius: 12px; color: #fff; letter-spacing: .4px; }
+  #panel-body { padding: 18px 20px 30px; overflow-y: auto; color: var(--ink); }
+  #panel-body .meta { font-size: .85rem; color: #6b5b46; margin-bottom: 4px; }
+  #panel-body .meta b { color: var(--ink); }
+  #panel-bio { margin: 14px 0; line-height: 1.55; font-size: .95rem; }
+  #panel-facts h3 { font-size: .92rem; color: var(--gold-dark); margin-bottom: 6px; }
+  #panel-facts li { margin: 0 0 8px 18px; font-size: .9rem; line-height: 1.45; }
+  #panel-wiki { display: inline-block; margin-top: 14px; font-size: .85rem; color: var(--hierarch); }
+
+  /* ---------- Legend ---------- */
+  #legend {
+    position: absolute; bottom: 22px; left: 12px; z-index: 1000; background: rgba(250,246,238,.94);
+    border: 1px solid var(--gold-dark); border-radius: 10px; padding: 10px 14px; font-size: .78rem; color: var(--ink);
+    box-shadow: 0 2px 10px rgba(0,0,0,.2);
+  }
+  #legend div { margin: 3px 0; }
+  #legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+
+  #counter {
+    position: absolute; bottom: 22px; right: 12px; z-index: 1000; background: rgba(43,33,23,.85);
+    color: var(--gold); border-radius: 10px; padding: 7px 13px; font-size: .8rem;
+  }
+
+  @media (max-width: 640px) {
+    header { padding: 8px 10px; gap: 8px; }
+    header h1 { font-size: .95rem; }
+    #search-wrap { order: 3; min-width: 100%; max-width: 100%; }
+    #filters {
+      order: 4; flex-wrap: nowrap; overflow-x: auto; width: 100%;
+      -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px;
+    }
+    #filters::-webkit-scrollbar { display: none; }
+    .chip { white-space: nowrap; flex-shrink: 0; }
+    #panel { width: 100%; right: -100%; }
+    #legend { display: none; }
+    #counter { bottom: 10px; right: 10px; font-size: .7rem; }
+    .saint-pin { width: 40px; height: 40px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="cross">&#9768;</span><span data-i18n="title">Harta Sfinților din România</span></h1>
+  <div id="search-wrap">
+    <input id="search" type="text" autocomplete="off">
+    <div id="search-results"></div>
+  </div>
+  <div id="filters"></div>
+  <button id="lang-toggle">EN</button>
+</header>
+
+<div id="map">
+  <div id="legend"></div>
+  <div id="counter"></div>
+</div>
+
+<aside id="panel">
+  <div id="panel-head">
+    <button id="panel-close">&times;</button>
+    <div id="panel-img"></div>
+    <div id="panel-name"></div>
+    <div id="panel-badges"></div>
+  </div>
+  <div id="panel-body">
+    <div class="meta" id="panel-place"></div>
+    <div class="meta" id="panel-years"></div>
+    <div class="meta" id="panel-feast"></div>
+    <div class="meta" id="panel-canon"></div>
+    <div id="panel-bio"></div>
+    <div id="panel-facts"><h3></h3><ul></ul></div>
+    <a id="panel-wiki" target="_blank" rel="noopener"></a>
+  </div>
+</aside>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+<script src="data/saints.js"></script>
+<script>
+// ===================== i18n =====================
+const I18N = {
+  ro: {
+    title: "Harta Sfinților din România",
+    search: "Caută un sfânt…",
+    facts: "Știați că…",
+    place: "Loc", years: "A trăit", feast: "Prăznuire", canon: "Canonizat",
+    wiki: "Citește mai mult pe Wikipedia →",
+    counter: "sfinți pe hartă",
+    cats: { martyr: "Mucenici", hierarch: "Ierarhi", venerable: "Cuvioși", confessor: "Mărturisitori", royal: "Voievozi & Doamne" },
+    catSingle: { martyr: "Mucenic", hierarch: "Ierarh", venerable: "Cuvios", confessor: "Mărturisitor", royal: "Voievod/Doamnă" },
+    months: ["ianuarie","februarie","martie","aprilie","mai","iunie","iulie","august","septembrie","octombrie","noiembrie","decembrie"]
+  },
+  en: {
+    title: "Map of Romania's Saints",
+    search: "Search for a saint…",
+    facts: "Did you know…",
+    place: "Place", years: "Lived", feast: "Feast day", canon: "Canonized",
+    wiki: "Read more on Wikipedia →",
+    counter: "saints on the map",
+    cats: { martyr: "Martyrs", hierarch: "Hierarchs", venerable: "Venerables", confessor: "Confessors", royal: "Princes & Ladies" },
+    catSingle: { martyr: "Martyr", hierarch: "Hierarch", venerable: "Venerable", confessor: "Confessor", royal: "Prince/Lady" },
+    months: ["January","February","March","April","May","June","July","August","September","October","November","December"]
+  }
+};
+const CAT_COLORS = { martyr:"#a93226", hierarch:"#6c3fa0", venerable:"#1e7a46", confessor:"#b9770e", royal:"#1f4e79" };
+let lang = localStorage.getItem("saintsLang") || "ro";
+let activeCats = new Set(Object.keys(CAT_COLORS));
+const IMG = {};   // saint.id -> thumbnail url
+
+// ===================== map =====================
+const map = L.map("map", { zoomControl: true }).setView([45.9, 25.0], 7);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+  maxZoom: 19, subdomains: "abcd",
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a> · Portrete: Wikipedia'
+}).addTo(map);
+
+const cluster = L.markerClusterGroup({
+  maxClusterRadius: 46,
+  showCoverageOnHover: false,
+  iconCreateFunction: c => {
+    const n = c.getChildCount();
+    const s = n < 10 ? 42 : n < 25 ? 50 : 58;
+    return L.divIcon({ html: `<div class="saint-cluster" style="width:${s}px;height:${s}px;font-size:${s/3}px">${n}</div>`,
+      className: "", iconSize: [s, s] });
+  }
+});
+map.addLayer(cluster);
+
+const markers = {}; // id -> marker
+function pinHtml(s) {
+  const url = IMG[s.id];
+  const initial = s.name[lang].replace(/^(Sf\.|Sfin|St\.?|Sts)[^A-ZĂÂÎȘȚ]*/,"").trim().charAt(0) || "✛";
+  return `<div class="saint-pin cat-${s.cat} ${url ? "has-img" : ""}" ${url ? `style="background-image:url('${url}')"` : ""}>${initial}</div>`;
+}
+function makeIcon(s) {
+  return L.divIcon({ html: pinHtml(s), className: "", iconSize: [46, 46], iconAnchor: [23, 23] });
+}
+function buildMarkers() {
+  cluster.clearLayers();
+  let count = 0;
+  SAINTS.forEach(s => {
+    if (!activeCats.has(s.cat)) return;
+    const m = L.marker([s.lat, s.lng], { icon: makeIcon(s) });
+    m.bindTooltip(s.name[lang], { direction: "top", offset: [0, -24], className: "saint-tip" });
+    m.on("click", () => openPanel(s));
+    markers[s.id] = m;
+    cluster.addLayer(m);
+    count++;
+  });
+  document.getElementById("counter").textContent = `${count} ${I18N[lang].counter}`;
+}
+
+// ===================== detail panel =====================
+const $ = id => document.getElementById(id);
+function openPanel(s) {
+  const t = I18N[lang];
+  const img = $("panel-img");
+  if (IMG[s.id]) { img.style.backgroundImage = `url('${IMG[s.id]}')`; img.textContent = ""; }
+  else { img.style.backgroundImage = "none"; img.style.backgroundColor = CAT_COLORS[s.cat]; img.textContent = "✛"; }
+  $("panel-name").textContent = s.name[lang];
+  $("panel-badges").innerHTML =
+    `<span class="badge" style="background:${CAT_COLORS[s.cat]}">${t.catSingle[s.cat]}</span>` +
+    (s.canon ? `<span class="badge" style="background:#6b5b46">${t.canon} ${s.canon}</span>` : "");
+  $("panel-place").innerHTML = `<b>${t.place}:</b> ${s.place[lang]}`;
+  $("panel-years").innerHTML = `<b>${t.years}:</b> ${s.years}`;
+  $("panel-feast").innerHTML = s.feast ? `<b>${t.feast}:</b> ${s.feast[0]} ${t.months[s.feast[1]-1]}` : "";
+  $("panel-canon").innerHTML = "";
+  $("panel-bio").textContent = s.bio[lang];
+  const facts = s.facts && s.facts[lang] && s.facts[lang].length;
+  $("panel-facts").style.display = facts ? "block" : "none";
+  if (facts) {
+    $("panel-facts").querySelector("h3").textContent = t.facts;
+    $("panel-facts").querySelector("ul").innerHTML = s.facts[lang].map(f => `<li>${f}</li>`).join("");
+  }
+  const wikiA = $("panel-wiki");
+  if (s.wiki) { wikiA.style.display = "inline-block"; wikiA.textContent = t.wiki;
+    wikiA.href = `https://ro.wikipedia.org/wiki/${encodeURIComponent(s.wiki.replace(/ /g, "_"))}`; }
+  else wikiA.style.display = "none";
+  $("panel").classList.add("open");
+}
+$("panel-close").onclick = () => $("panel").classList.remove("open");
+map.on("click", () => $("panel").classList.remove("open"));
+
+// ===================== filters, legend =====================
+function buildFilters() {
+  const t = I18N[lang];
+  $("filters").innerHTML = Object.keys(CAT_COLORS).map(c =>
+    `<button class="chip ${activeCats.has(c) ? "active" : ""}" data-cat="${c}">
+       <span class="dot" style="background:${CAT_COLORS[c]}"></span>${t.cats[c]}</button>`).join("");
+  $("filters").querySelectorAll(".chip").forEach(ch => ch.onclick = () => {
+    const c = ch.dataset.cat;
+    activeCats.has(c) && activeCats.size > 1 ? activeCats.delete(c) : activeCats.add(c);
+    buildFilters(); buildMarkers();
+  });
+  $("legend").innerHTML = Object.keys(CAT_COLORS).map(c =>
+    `<div><span class="dot" style="background:${CAT_COLORS[c]}"></span>${t.cats[c]}</div>`).join("");
+}
+
+// ===================== search =====================
+const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+$("search").addEventListener("input", e => {
+  const q = norm(e.target.value.trim());
+  const box = $("search-results");
+  if (q.length < 2) { box.style.display = "none"; return; }
+  const hits = SAINTS.filter(s => norm(s.name.ro + " " + s.name.en + " " + s.place.ro + " " + s.place.en).includes(q)).slice(0, 12);
+  box.innerHTML = hits.map(s => `<div data-id="${s.id}">${s.name[lang]} · <small>${s.place[lang]}</small></div>`).join("");
+  box.style.display = hits.length ? "block" : "none";
+  box.querySelectorAll("div[data-id]").forEach(d => d.onclick = () => {
+    const s = SAINTS.find(x => x.id === d.dataset.id);
+    box.style.display = "none"; $("search").value = "";
+    if (!activeCats.has(s.cat)) { activeCats.add(s.cat); buildFilters(); buildMarkers(); }
+    map.flyTo([s.lat, s.lng], 13, { duration: 1.2 });
+    setTimeout(() => openPanel(s), 1300);
+  });
+});
+document.addEventListener("click", e => { if (!e.target.closest("#search-wrap")) $("search-results").style.display = "none"; });
+
+// ===================== language =====================
+function applyLang() {
+  const t = I18N[lang];
+  document.querySelector("[data-i18n=title]").textContent = t.title;
+  $("search").placeholder = t.search;
+  $("lang-toggle").textContent = lang === "ro" ? "EN" : "RO";
+  document.documentElement.lang = lang;
+  buildFilters(); buildMarkers();
+}
+$("lang-toggle").onclick = () => {
+  lang = lang === "ro" ? "en" : "ro";
+  localStorage.setItem("saintsLang", lang);
+  $("panel").classList.remove("open");
+  applyLang();
+};
+
+// ===================== Wikipedia portraits =====================
+// Fetched live from ro.wikipedia.org (CORS enabled), cached 7 days in localStorage.
+async function loadPortraits() {
+  const CACHE_KEY = "saintsImgCache_v1";
+  try {
+    const c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+    if (c && Date.now() - c.ts < 7 * 864e5) { Object.assign(IMG, c.map); buildMarkers(); return; }
+  } catch (e) {}
+  const titled = SAINTS.filter(s => s.wiki);
+  const byTitle = {};
+  titled.forEach(s => byTitle[s.wiki] = s.id);
+  for (let i = 0; i < titled.length; i += 50) {
+    const batch = titled.slice(i, i + 50).map(s => s.wiki);
+    const url = "https://ro.wikipedia.org/w/api.php?action=query&format=json&origin=*" +
+      "&prop=pageimages&piprop=thumbnail&pithumbsize=300&redirects=1&titles=" +
+      encodeURIComponent(batch.join("|"));
+    try {
+      const r = await fetch(url);
+      const j = await r.json();
+      const renames = {};
+      (j.query.normalized || []).concat(j.query.redirects || []).forEach(x => renames[x.to] = renames[x.to] || x.from);
+      Object.values(j.query.pages || {}).forEach(p => {
+        if (!p.thumbnail) return;
+        let orig = p.title;
+        // walk back through redirect/normalization chain
+        for (let k = 0; k < 3 && renames[orig] && !byTitle[orig]; k++) orig = renames[orig];
+        const id = byTitle[orig] || byTitle[p.title];
+        if (id) IMG[id] = p.thumbnail.source;
+      });
+    } catch (e) { console.warn("Wikipedia images unavailable:", e); }
+  }
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), map: IMG })); } catch (e) {}
+  buildMarkers();
+}
+
+// ===================== init =====================
+applyLang();
+loadPortraits();
+</script>
+</body>
+</html>
